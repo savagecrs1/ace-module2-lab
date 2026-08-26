@@ -21,6 +21,35 @@ function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
 
+const dangerousKeywords = [
+  'process', 'global', 'require', 'constructor', 'prototype', '__proto__',
+  'mainModule', 'module', 'import', 'exec', 'spawn', 'Function', 'eval', 'fs', 'vm'
+]
+
+function isSafeStringLiteral (code: string): boolean {
+  const singleQuoted = /^'([^'\\]|\\.)*'$/
+  const doubleQuoted = /^"([^"\\]|\\.)*"$/
+  const backtickQuoted = /^`([^`\\]|\\.)*`$/
+
+  const codeLower = code.toLowerCase()
+  for (const keyword of dangerousKeywords) {
+    if (codeLower.includes(keyword.toLowerCase())) {
+      return false
+    }
+  }
+
+  if (singleQuoted.test(code)) {
+    return true
+  }
+  if (doubleQuoted.test(code)) {
+    return true
+  }
+  if (backtickQuoted.test(code) && !code.includes('${')) {
+    return true
+  }
+  return false
+}
+
 export function getUserProfile () {
   return async (req: Request, res: Response, next: NextFunction) => {
     let template: string
@@ -55,8 +84,8 @@ export function getUserProfile () {
       req.app.locals.abused_ssti_bug = true
       const code = username?.substring(2, username.length - 1)
       try {
-        if (!code) {
-          throw new Error('Username is null')
+        if (!code || !isSafeStringLiteral(code)) {
+          throw new Error('Blocked potentially unsafe username evaluation')
         }
         username = eval(code) // eslint-disable-line no-eval
       } catch (err) {
